@@ -11,7 +11,29 @@ namespace AxisAPI.Controllers.TillControls
     public class ShiftsController : ControllerBase
     {
         private readonly IShiftService _shifts;
-        public ShiftsController(IShiftService shifts) => _shifts = shifts;
+        private readonly IDayReceiptService _dayReceipt;
+        public ShiftsController(IShiftService shifts, IDayReceiptService dayReceipt)
+        {
+            _shifts = shifts;
+            _dayReceipt = dayReceipt;
+        }
+
+        /// <summary>
+        /// Business-day receipt for counting the money: 04:00 Beirut → next day
+        /// 04:00. date = yyyy-MM-dd the day starts on; omitted = the day running now.
+        /// </summary>
+        [HttpGet("day-receipt")]
+        public async Task<IActionResult> DayReceipt([FromQuery] string? date, CancellationToken ct)
+        {
+            DateOnly? day = null;
+            if (!string.IsNullOrWhiteSpace(date))
+            {
+                if (!DateOnly.TryParseExact(date.Trim(), "yyyy-MM-dd", out var d))
+                    return BadRequest(new { message = "date must be yyyy-MM-dd." });
+                day = d;
+            }
+            return Ok(await _dayReceipt.BuildAsync(day, ct));
+        }
 
         /// <summary>Open a shift on a register with an opening float.</summary>
         [HttpPost("open")]

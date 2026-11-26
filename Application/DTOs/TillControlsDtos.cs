@@ -72,3 +72,29 @@ namespace Application.DTOs
         decimal RemainingInBase, decimal ChangeInBase, List<ChangeDueDto> ChangeByCurrency,
         List<PaymentTenderDto> Tenders);
 }
+
+namespace Application.DTOs
+{
+    // ─────────────── Business-day receipt (4:00 → 4:00 Beirut) ───────────────
+    public record DayReceiptCashierDto(string Cashier, int Count, decimal Sales, decimal Cash);
+
+    public record DayReceiptDto(
+        string BusinessDate,              // "yyyy-MM-dd" — the day the window starts on
+        DateTime FromUtc, DateTime ToUtc,  // [from, to): 04:00 Beirut → next day 04:00
+        DateTime GeneratedOn,
+        bool IsComplete,                   // false while the day is still running
+        string? BranchName,
+        int TransactionCount, decimal SalesTotal,
+        int GamingCount, decimal GamingTotal,
+        int ItemsCount, decimal ItemsTotal,
+        decimal WalletPaid,                // settled from customer wallets
+        decimal PaidOnline,                // MontyPay invoice links + Whish
+        decimal CashSales,                 // sales − wallet − online
+        int PayInCount, decimal PayInTotal,
+        int PayOutCount, decimal PayOutTotal,
+        decimal ExpectedCash,              // cash sales + pay-ins − pay-outs
+        List<ShiftCurrencyTotalDto> TendersByCurrency, // recorded tenders (multi-currency till), if any
+        List<DayReceiptCashierDto> ByCashier,
+        int VoidsApproved, decimal VoidsApprovedAmount,
+        int RefundsApproved, decimal RefundsApprovedAmount);
+}

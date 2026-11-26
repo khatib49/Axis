@@ -14,6 +14,7 @@ namespace Application.Modules
         {
             services.AddScoped<ICurrencyService, CurrencyService>();
             services.AddScoped<IShiftReportService, ShiftReportService>();
+            services.AddScoped<IDayReceiptService, DayReceiptService>();
             services.AddScoped<IShiftService, ShiftService>();
             services.AddScoped<IVoidRequestService, VoidRequestService>();
             services.AddScoped<ITenderService, TenderService>();
