@@ -10,6 +10,8 @@ namespace Application.IServices
         Task<int> GetOrdersCountAsync(DateTime? from, DateTime? to, string? categoryIds, CancellationToken ct = default);
         Task<PeriodTotalsDto> GetTotalsAsync(DateTime? from, DateTime? to, string? categoryIds, CancellationToken ct = default, string? segment = null);
         Task<List<DailySalesDto>> GetDailySalesAsync(DateTime? from, DateTime? to, string? categoryIds, CancellationToken ct = default);
+        /// <summary>Like GetDailySalesAsync, but each day is a business day: 04:00 Beirut → next day 04:00 (inclusive from/to business dates).</summary>
+        Task<List<DailySalesDto>> GetDailySalesByBusinessDayAsync(DateOnly from, DateOnly to, string? categoryIds, CancellationToken ct = default);
         Task<RoomSetsAvailabilityDto?> GetRoomSetsAvailability(int roomId, int ongoingStatusId = 1, CancellationToken ct = default);
         Task<TransactionDto?> GetAsync(int id, CancellationToken ct = default);
         Task<TransactionDto?> GetWithItemsAsync(int id, CancellationToken ct = default);

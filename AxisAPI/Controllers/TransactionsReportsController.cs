@@ -56,8 +56,17 @@ namespace AxisAPI.Controllers
         [HttpGet("daily-sales")]
         [Authorize(Roles = "admin,admin_fnb")]
         public async Task<ActionResult<List<DailySalesDto>>> GetDailySales( [FromQuery] DateTime? from, [FromQuery] DateTime? to,
-            [FromQuery] string? categoryIds,  CancellationToken ct)
+            [FromQuery] string? categoryIds, CancellationToken ct, [FromQuery] bool businessDays = false)
         {
+            // businessDays=true: from/to are business dates (yyyy-MM-dd) and each
+            // day runs 04:00 Beirut → 04:00 the next day.
+            if (businessDays)
+            {
+                if (!from.HasValue || !to.HasValue)
+                    return BadRequest(new { message = "from and to (yyyy-MM-dd) are required with businessDays=true." });
+                return Ok(await _svc.GetDailySalesByBusinessDayAsync(
+                    DateOnly.FromDateTime(from.Value), DateOnly.FromDateTime(to.Value), categoryIds, ct));
+            }
             var data = await _svc.GetDailySalesAsync(from, to, categoryIds, ct);
             return Ok(data);
         }

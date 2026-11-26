@@ -523,6 +523,89 @@ namespace Application.Services
             return result;
         }
 
+        /// <summary>
+        /// Daily sales where each day runs 04:00 Beirut → 04:00 the next day (the
+        /// lounge's business day, same window as the cashier's Day Receipt), so
+        /// sales after midnight count on the evening they belong to. Same
+        /// streams and category rules as GetDailySalesAsync; grouping happens in
+        /// memory because the time-zone shift can't be translated to SQL.
+        /// Dates are returned as UTC midnight of the business date, like the
+        /// calendar-day version, so the dashboard renders them the same way.
+        /// </summary>
+        public async Task<List<DailySalesDto>> GetDailySalesByBusinessDayAsync(DateOnly from, DateOnly to, string? categoryIds, CancellationToken ct = default)
+        {
+            if (to < from) (from, to) = (to, from);
+            var fromUtc = TillControls.DayReceiptService.WindowUtc(from).From;
+            var toUtc = TillControls.DayReceiptService.WindowUtc(to).To;
+            static DateTime DayOf(DateTime utc) =>
+                DateTime.SpecifyKind(TillControls.DayReceiptService.CurrentBusinessDate(utc).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+
+            var q = _repo.Query().Where(t => t.StatusId == 6
+                && (t.PaidOn ?? t.CreatedOn) >= fromUtc && (t.PaidOn ?? t.CreatedOn) < toUtc);
+
+            var catList = (categoryIds ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(s => int.TryParse(s, out var n) ? n : (int?)null)
+                .Where(n => n.HasValue).Select(n => n!.Value).ToList();
+            if (catList.Count > 0)
+            {
+                q = q.Where(t =>
+                    (t.GameId != null && t.Game != null && catList.Contains(t.Game.CategoryId)) ||
+                    (t.GameId == null && t.TransactionItems.Any(ti => ti.Item != null && catList.Contains(ti.Item.CategoryId))));
+            }
+
+            var sales = await q.Select(t => new { When = t.PaidOn ?? t.CreatedOn, t.TotalPrice, IsGame = t.GameId != null })
+                .ToListAsync(ct);
+
+            // TCG share: paid TotalPrice split by list-price weight, Retail/TCG lines only.
+            var tcgRows = await q.Where(t => t.GameId == null
+                                         && t.TransactionItems.Any(ti => ti.Item.Category.ItemType == "Retail"
+                                                                      || ti.Item.Category.Name.ToLower().Contains("tcg")))
+                .Select(t => new
+                {
+                    When = t.PaidOn ?? t.CreatedOn,
+                    t.TotalPrice,
+                    Lines = t.TransactionItems.Select(ti => new
+                    {
+                        Full = ti.Item.Price * ti.Quantity,
+                        IsTcg = ti.Item.Category.ItemType == "Retail" || ti.Item.Category.Name.ToLower().Contains("tcg"),
+                    }).ToList(),
+                })
+                .ToListAsync(ct);
+
+            var games = new Dictionary<DateTime, decimal>();
+            var items = new Dictionary<DateTime, decimal>();
+            var tcg = new Dictionary<DateTime, decimal>();
+            var events = new Dictionary<DateTime, decimal>();
+            static void Add(Dictionary<DateTime, decimal> d, DateTime k, decimal v) => d[k] = d.GetValueOrDefault(k) + v;
+
+            foreach (var s in sales) Add(s.IsGame ? games : items, DayOf(s.When), s.TotalPrice);
+            foreach (var r in tcgRows)
+            {
+                var full = r.Lines.Sum(l => l.Full);
+                if (full <= 0) continue;
+                Add(tcg, DayOf(r.When), r.TotalPrice * (r.Lines.Where(l => l.IsTcg).Sum(l => l.Full) / full));
+            }
+            if (catList.Count == 0)
+            {
+                var evRows = await PaidEventsQuery(fromUtc, toUtc)
+                    .Select(r => new { When = r.ConfirmedOn ?? r.CreatedOn, r.Amount })
+                    .ToListAsync(ct);
+                foreach (var r in evRows) Add(events, DayOf(r.When), r.Amount);
+            }
+
+            var result = new List<DailySalesDto>();
+            for (var d = from; d <= to; d = d.AddDays(1))
+            {
+                var key = DateTime.SpecifyKind(d.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+                var it = items.GetValueOrDefault(key);
+                var gm = games.GetValueOrDefault(key);
+                var ev = events.GetValueOrDefault(key);
+                result.Add(new DailySalesDto(key, it, gm, it + gm + ev, ev, Math.Round(tcg.GetValueOrDefault(key), 2)));
+            }
+            return result;
+        }
+
         public async Task<List<ItemSalesReportDto>> GetItemSalesReportAsync(
     DateTime? from,
     DateTime? to,
